@@ -1,0 +1,311 @@
+Audit Logging Guide
+===================
+
+But : documenter pour les développeurs le fonctionnement du système d'"Audit Logs" et de "Failed Audit Logs" utilisé dans l'application.
+
+1) Présentation du système de logs
+----------------------------------
+
+Pourquoi :
+- Traçabilité des actions utilisateur (qui a fait quoi, quand, sur quelle ressource).
+- Permettre d'analyser des opérations critiques (création, modification, suppression, import, validation, paiements).
+
+Objectifs :
+- Enregistrer l'état avant / après (old_values / new_values) pour comprendre les changements.
+- Gérer les erreurs d'enregistrement d'audit via une table de secours (failed_audit_logs) pour ne pas interrompre le flux métier.
+- Fournir une interface simple pour ajouter des logs depuis le code applicatif.
+
+Actions journalisées (exemples) :
+- create, update, delete, validate, import, export, payment, duplicate
+
+2) Tables utilisées
+--------------------
+
+Table `audit_logs` (colonnes principales)
+- user_id         : identifiant de l'utilisateur ayant effectué l'action
+- user_name       : nom lisible de l'utilisateur (si disponible)
+- action          : type d'action (create, update, delete, validate, import, ...)
+- module          : module ou fonctionnalité (ex: products, invoices)
+- table_name      : nom de la table cible (ex: products, invoices)
+- record_id       : id du record affecté (peut être NULL pour imports globaux)
+- description     : texte libre décrivant l'événement
+- old_values      : JSON (état avant modification) — peut être NULL
+- new_values      : JSON (état après modification) — peut être NULL
+- ip_address      : IP de la requête
+- user_agent      : user agent du client
+- url             : URL de la requête
+- method          : méthode HTTP (GET/POST)
+- created_at      : timestamp de l'événement
+
+Table `failed_audit_logs` (colonnes principales)
+- user_id
+- user_name
+- action
+- module
+- error_message   : message / stack lorsqu'enregistrement audit échoue
+- ip_address
+- user_agent
+- url
+- method
+- created_at
+
+Remarque : le service d'audit vérifie dynamiquement les colonnes disponibles (DESCRIBE) pour rester compatible avec d'anciennes bases.
+
+3) Fonctionnement du système
+----------------------------
+
+Processus général pour un log normal :
+1. Le code métier capture l'état avant modification (pour update/delete) — ex. lire la ligne via le model `getById($id)`.
+2. Effectuer l'opération (insert/update/delete) via le model ou PDO.
+3. Pour create/update : récupérer l'état après modification (ex. `getById($id)`).
+4. Appeler le service d'audit pour persister l'événement (avec old_values/new_values si disponibles).
+5. Le service tente un INSERT dans `audit_logs`.
+
+Quand un failed audit est enregistré :
+- Si l'insertion dans `audit_logs` échoue (ex. contrainte, exception, problème de schéma), le `FailedAuditLogService` prend le relais.
+- Le service essaie d'abord d'insérer dans `failed_audit_logs` avec le message d'erreur, et peut retenter d'écrire dans `audit_logs` en mode dégradé si possible.
+- L'objectif : ne jamais interrompre la logique métier ; une erreur d'audit doit être loggée côté serveur (error_log) mais laisser l'opération métier réussir.
+
+4) Utilisation du `AuditLogService`
+----------------------------------
+
+Principe : instancier le service avec la connexion PDO et appeler la méthode d'enregistrement.
+
+Exemple concret (usage réel dans le code) :
+
+    require_once 'services/AuditLogService.php';
+    $__auditService = new AuditLogService($pdo);
+
+    // Exemple : log après une création
+    $newRecord = $model->getById($newId);
+    try {
+        $__auditService->logAction(
+            getCurrentUser(),           // user_id
+            'create',                   // action
+            'products',                 // module
+            'Création du produit',      // description
+            'products',                 // table_name
+            $newId,                     // record_id
+            null,                       // old_values
+            $newRecord                  // new_values (tableau ou objet compatible JSON)
+        );
+    } catch (Exception $e) {
+        error_log('Audit logging failed: ' . $e->getMessage());
+    }
+
+Signature utilisée dans le projet :
+- `logAction($user_id, $action, $module, $description = null, $table_name = null, $record_id = null, $old_values = null, $new_values = null)`
+
+Note : certains exemples documentaires montrent une signature simplifiée (`AuditLogService::log(...)`), mais dans ce projet la méthode réelle employée est `logAction` et le service est instancié.
+
+5) Types d'actions enregistrées
+-------------------------------
+
+Principaux types :
+- `create`  : nouvelle ressource créée
+- `update`  : modification d'une ressource existante
+- `delete`  : suppression d'une ressource
+- `validate`: validation (ex: validation de facture ou proforma)
+- `import`  : import de masse (ex: import produits)
+- `export`  : export de données
+- `payment` : enregistrement d'un paiement / génération d'une facture enfant
+- `duplicate`: duplication d'entité
+
+6) Bonnes pratiques
+--------------------
+
+Quand enregistrer un audit log :
+- Enregistrer pour toutes les opérations CRUD affectant les données métier (produits, clients, factures, mouvements de stock, etc.).
+- Pour les opérations non idempotentes ou critiques (paiements, validations, imports) toujours enregistrer.
+
+Structuration de `old_values` / `new_values` :
+- Utiliser des structures JSON simples (objets associatifs) contenant uniquement les champs nécessaires à la compréhension du changement.
+  Ex : `{ "id": 123, "name": "Chocolat", "selling_price": 1500 }`
+- Pour les updates, inclure les champs modifiés ou l'ensemble de l'enregistrement avant/après selon utilité.
+- Éviter d'inclure des données sensibles (mot de passe, tokens) en clair.
+
+Éviter les logs inutiles :
+- Ne pas logger des lectures purs (GET) sauf si cela appartient à une exigence de traçabilité.
+- Regrouper les logs d'import massif si possible : au lieu de 1000 logs individuels, loguer un événement d'import avec un résumé (count created/updated et un échantillon si nécessaire).
+
+7) Exemples réels (complets)
+----------------------------
+
+Exemple 1 — Modification produit (update)
+
+Contexte : l'utilisateur modifie le prix et le nom d'un produit.
+
+Avant modification (`old_values`):
+{
+  "id": 12,
+  "sku": "PRD-0012",
+  "name": "Café moulu",
+  "selling_price": 1200
+}
+
+Après modification (`new_values`):
+{
+  "id": 12,
+  "sku": "PRD-0012",
+  "name": "Café moulu extra",
+  "selling_price": 1500
+}
+
+Appel d'audit (exemple) :
+
+    $__auditService->logAction(getCurrentUser(), 'update', 'products', 'Modification du produit', 'products', 12, $old_values, $new_values);
+
+Exemple 2 — Validation facture (validate)
+
+Avant validation (`old_values`) :
+{
+  "id": 44,
+  "status": "draft",
+  "total_amount": 45000,
+  "balance": 45000
+}
+
+Après validation (`new_values`) :
+{
+  "id": 44,
+  "status": "pending",
+  "total_paid": 0,
+  "balance": 45000
+}
+
+Appel :
+
+    $__auditService->logAction(getCurrentUser(), 'update', 'invoices', 'Validation de la facture', 'invoices', 44, $old_values, $new_values);
+
+Exemple 3 — Création client (create)
+
+`new_values` :
+{
+  "id": 78,
+  "name": "Société Exemple",
+  "phone": "+221770000000",
+  "email": "contact@example.com"
+}
+
+Appel :
+
+    $__auditService->logAction(getCurrentUser(), 'create', 'clients', 'Création du client', 'clients', 78, null, $new_values);
+
+8) Architecture du système de logs
+--------------------------------
+
+Cette section décrit les fichiers principaux qui composent le système d'audit, leur rôle et comment ils interagissent.
+
+`audit_middleware.php`
+- Rôle : middleware central qui intercepte les requêtes et actions utilisateur pour fournir un contexte commun d'audit.
+- Moment d'exécution : inclus et exécuté sur les routes/pages sensibles (typiquement via les includes initiaux des pages), il s'exécute au moment de la requête HTTP, avant ou autour des opérations métier.
+- Comment il intercepte : le middleware capture le contexte de la requête (utilisateur connecté, IP, URL, méthode HTTP, user agent) et fournit ces informations au `AuditLogService` ou prépare des métadonnées utilisables par le code métier.
+- Déclenchement d'un log : le middleware peut soit appeler directement le service lorsqu'une action standard est détectée, soit enrichir le contexte (ex : ajouter user_id, ip, url) pour que le code métier appelle ensuite `AuditLogService::logAction(...)`.
+- Informations récupérées automatiquement :
+  - utilisateur connecté (`getCurrentUser()` ou équivalent)
+  - IP (`$_SERVER['REMOTE_ADDR']` ou utilitaire)
+  - URL (`$_SERVER['REQUEST_URI']`)
+  - méthode HTTP (`$_SERVER['REQUEST_METHOD']`)
+  - user agent (`$_SERVER['HTTP_USER_AGENT']`)
+
+`models/AuditLogModel.php`
+- Rôle : modèle d'accès aux données pour la table `audit_logs` (et éventuellement `failed_audit_logs`).
+- Liaison avec la table : contient les méthodes SQL pour insérer, rechercher et récupérer des enregistrements d'audit.
+- Méthodes typiques :
+  - insert(...) : insère un enregistrement dans `audit_logs` (ou `failed_audit_logs` selon le contexte)
+  - getById(id) / list(...) : méthodes de lecture pour l'UI
+  - helpers pour contrôler les colonnes disponibles (DESCRIBE) si nécessaire
+- Structure des données : prépare le payload (user_id, action, module, table_name, record_id, description, old_values, new_values, ip_address, user_agent, url, method, created_at) avant insertion.
+- Usage : ce modèle est utilisé par le `AuditLogService` pour effectuer l'INSERT SQL réel ; les services n'imbriquent pas de SQL direct mais délèguent au modèle.
+
+`services/AuditLogService.php`
+- Rôle : centraliser la logique d'audit (préparation des données, formatage JSON, compatibilité schéma, enrichissement du contexte).
+- Préparation des données :
+  - sérialise `old_values`/`new_values` en JSON si nécessaire
+  - ajoute les métadonnées collectées par le middleware (IP, user agent, url, method)
+  - vérifie dynamiquement les colonnes disponibles (DESCRIBE) et n'essaie d'insérer que celles présentes
+- Interaction avec `AuditLogModel` : après préparation, appelle une méthode du modèle pour persister le log.
+- Exposition : fournie aux pages et contrôleurs via `require_once 'services/AuditLogService.php'` puis `new AuditLogService($pdo)`.
+- Exemple d'utilisation :
+
+    $__auditService->logAction(getCurrentUser(), 'update', 'products', 'Modification du produit', 'products', $id, $old_values, $new_values);
+
+`services/FailedAuditLogService.php`
+- Rôle : mécanisme de secours lorsque l'enregistrement principal échoue.
+- Cas d'utilisation :
+  - erreur SQL (contrainte, timeout, type mismatch)
+  - exception levée lors du formatage JSON
+  - problème de permissions ou de schéma
+- Comportement :
+  - enregistre le détail de l'erreur (message / stack) et le contexte (user_id, module, action, url, method, ip, user_agent) dans `failed_audit_logs`.
+  - peut tenter une insertion dégradée dans `audit_logs` si certaines colonnes sont absentes, mais son rôle principal est de conserver la trace de l'échec.
+  - éviter d'interrompre le flux métier ; les services attrapent les exceptions et continuent.
+
+Flux global (vue simplifiée)
+
+    Utilisateur → Action dans l’application
+            ↓
+    Audit Middleware (collecte contexte)
+            ↓
+    Code métier (ex: controller) capture old/new si nécessaire
+            ↓
+    AuditLogService (prépare, enrichit, sérialise)
+            ↓
+    AuditLogModel (INSERT dans `audit_logs`)
+
+En cas d'erreur :
+
+    Erreur → FailedAuditLogService → INSERT dans `failed_audit_logs`
+
+Notes pratiques
+- Le middleware fournit le contexte automatiquement mais le code métier reste responsable de capturer `old_values` quand il faut (ex: avant un update/delete).
+- Toujours entourer les appels à `logAction` d'un `try/catch` et utiliser `error_log()` pour éviter d'exposer des erreurs en production.
+- Les développeurs doivent privilégier `AuditLogService` pour tout enregistrement d'audit et éviter les INSERT SQL directs dans `audit_logs` pour conserver la cohérence.
+
+9) Lire et exploiter les logs
+----------------------------
+
+SQL simple pour lire les derniers logs :
+
+    SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100;
+----------------------------
+
+SQL simple pour lire les derniers logs :
+
+    SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100;
+
+Pour analyser les old/new values (JSON) côté développeur :
+- Utiliser `JSON_EXTRACT` ou `->` (MySQL 5.7+/MariaDB) pour filtrer par champ contenu dans `old_values`/`new_values`.
+
+Ex : trouver toutes les modifications de prix > 1000 :
+
+    SELECT * FROM audit_logs
+    WHERE module = 'products'
+      AND JSON_EXTRACT(new_values, '$.selling_price') > 1000;
+
+Interface :
+- Le fichier `audit-log-detail.php` affiche proprement `old_values` et `new_values` en JSON formaté pour une lecture humaine.
+
+9) Migration et compatibilité
+-----------------------------
+
+Le service d'audit est écrit pour rester compatible avec d'anciennes versions du schéma : il inspecte les colonnes présentes et n'essaie d'insérer que celles existantes.
+Cependant, pour stocker `old_values`/`new_values` en JSON, il faut que la migration du schéma (fichier `db/audit_tables.sql`) ait été appliquée sur la base de données.
+
+10) Dépannage rapide
+--------------------
+
+- Si les logs n'apparaissent pas : vérifier les droits DB et la présence des colonnes dans `audit_logs`.
+- Vérifier les logs PHP (error_log) pour des erreurs d'insertion d'audit : le code attrape et logge les exceptions lors de l'appel à `logAction`.
+- En cas d'échec récurrent, consulter `failed_audit_logs` pour le détail de l'erreur enregistrée.
+
+Annexes
+-------
+- Fichiers clés :
+  - `services/AuditLogService.php`
+  - `services/FailedAuditLogService.php`
+  - `models/AuditLogModel.php` (lecture des logs)
+  - `audit-log-detail.php` (affichage détaillé dans l'UI)
+  - `db/audit_tables.sql` (migration / définition des tables)
+
+Fin de document.

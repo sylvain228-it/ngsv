@@ -1,0 +1,247 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                    GUIDE D'INSTALLATION - GEST STOCKS                          ║
+║                  Application de Gestion de Stock - v1.0.0                      ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+📋 TABLE DES MATIÈRES
+═══════════════════════════════════════════════════════════════════════════════
+  1. Configuration requise
+  2. Installation rapide (5 minutes)
+  3. Dépannage
+  4. Premiers pas
+  5. Support
+
+═══════════════════════════════════════════════════════════════════════════════
+1️⃣  CONFIGURATION REQUISE
+═══════════════════════════════════════════════════════════════════════════════
+
+✓ XAMPP (ou WampServer / LAMP)
+  - PHP 7.4+
+  - MySQL 5.7+ (8.0 recommandé)
+  - Apache avec mod_rewrite
+
+✓ Espace disque: 100 MB
+
+✓ Ports:
+  - Port 80 (Apache)
+  - Port 3306 (MySQL)
+
+✓ Navigateurs supportés:
+  - Chrome 80+
+  - Firefox 75+
+  - Safari 13+
+  - Edge 80+
+
+═══════════════════════════════════════════════════════════════════════════════
+2️⃣  INSTALLATION RAPIDE (5 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+ÉTAPE 1: Télécharger l'application
+─────────────────────────────────
+  ✓ Option A (Git):
+    1. Ouvrir Command Prompt
+    2. cd C:\xampp\htdocs
+    3. git clone <url-repo> gest_stocks
+    4. cd gest_stocks
+
+  ✓ Option B (ZIP):
+    1. Extraire l'archive ZIP dans C:\xampp\htdocs\
+    2. Renommer le dossier en "gest_stocks"
+    3. Ouvrir gitbash ou Command Prompt dans ce dossier
+
+ÉTAPE 2: Créer la base de données
+─────────────────────────────────
+  ✓ Méthode 1 (recommandée - phpMyAdmin):
+    1. Ouvrir http://localhost/phpmyadmin
+    2. Cliquer sur "Importer"
+    3. Sélectionner: db/schema.sql
+    4. Cliquer sur "Exécuter"
+    ✓ Attendre le message de succès
+
+  ✓ Méthode 2 (Command line):
+    1. Ouvrir Command Prompt
+    2. cd C:\xampp\mysql\bin
+    3. mysql -u root -p
+    4. Password: (Enter - si vide)
+    5. COPY-PASTE le contenu de db/schema.sql
+    6. Appuyer sur Enter
+
+ÉTAPE 3: Configurer la connexion BD
+─────────────────────────────────
+  1. Ouvrir le fichier: config/database.php
+  2. Modifier les identifiants si nécessaire:
+     define('DB_USER', 'root');
+     define('DB_PASS', '');  ← Votre mot de passe MySQL
+  3. Enregistrer le fichier
+
+ÉTAPE 4: Configurer les permissions
+─────────────────────────────────
+  ✓ Le dossier uploads/ doit être accessible en écriture:
+    
+    Méthode Windows GUI:
+    1. Clic droit sur dossier: C:\xampp\htdocs\gest_stocks\uploads
+    2. Propriétés → Sécurité
+    3. Cliquer "Modifier"
+    4. Sélectionner "Users"
+    5. Cocher "Contrôle total"
+    6. Cliquer OK
+
+    Méthode Command Prompt (Admin):
+    C:\> icacls "C:\xampp\htdocs\gest_stocks\uploads" /grant Everyone:F /T
+
+ÉTAPE 5: Démarrer XAMPP
+─────────────────────────────────
+  1. Ouvrir XAMPP Control Panel
+  2. Cliquer "Start" pour Apache
+  3. Cliquer "Start" pour MySQL
+  4. Attendre que les voyants passent au vert ✓
+
+ÉTAPE 6: Accéder à l'application
+─────────────────────────────────
+  1. Ouvrir le navigateur
+  2. Aller à: http://localhost/gest_stocks
+  3. VousERal redirigé vers la page de login
+  4. Se connecter avec:
+     ┌─────────────────────┐
+     │ Username: admin     │
+     │ Password: Admin@123 │
+     └─────────────────────┘
+
+✅ L'installation est terminée!
+
+═══════════════════════════════════════════════════════════════════════════════
+3️⃣  DÉPANNAGE
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ Problème: Page blanche / Erreur 500
+────────────────────────────────────
+  Solution:
+  1. Vérifier que PHP est activé dans XAMPP
+  2. Vérifier les logs: C:\xampp\apache\logs\error.log
+  3. Vérifier la configuration database.php
+
+❌ Problème: "SQLSTATE[HY000]: General error: 1030 Got error"
+────────────────────────────────────────────────────────────
+  Solution:
+  1. Vérifier que le dossier uploads/ a les bonnes permissions
+  2. Vérifier l'espace disque disponible
+  3. Redémarrer MySQL
+
+❌ Problème: "Access denied for user 'root'@'localhost'"
+────────────────────────────────────────────────────────
+  Solution:
+  1. Vérifier les identifiants dans config/database.php
+  2. Vérifier que MySQL est démarré
+  3. Vérifier le mot de passe MySQL
+
+❌ Problème: Les fichiers uploadés ne sauvegardent pas
+───────────────────────────────────────────────────────
+  Solution:
+  1. Vérifier permissions du dossier uploads/ (voir Étape 4)
+  2. Vérifier la taille du fichier (max 5MB)
+  3. Vérifier l'espace disque restant
+
+❌ Problème: "Session expired" à chaque clic
+─────────────────────────────────────────────
+  Solution:
+  1. Vérifier que les sessions PHP sont activées
+  2. Vérifier le répertoire tmp de PHP:
+     C:\xampp\tmp\ (doit avoir les bonnes permissions)
+  3. Augmenter session.gc_maxlifetime dans php.ini
+
+═══════════════════════════════════════════════════════════════════════════════
+4️⃣  PREMIERS PAS
+═══════════════════════════════════════════════════════════════════════════════
+
+📊 1. Configurer les données
+────────────────────────────
+  ✓ Aller à: Fournisseurs
+  ✓ Un exemple est pré-chargé
+  ✓ Ajouter vos propres fournisseurs
+
+  ✓ Aller à: Produits
+  ✓ Les données pré-chargées sont libres d'accès
+  ✓ Créer vos premiers produits avec SKU uniques
+
+📦 2. Enregistrer des mouvements
+────────────────────────────────
+  ✓ Aller à: Mouvements
+  ✓ Cliquer "Nouveau mouvement"
+  ✓ Sélectionner un produit
+  ✓ Choisir le type (Entrée, Sortie, Ajustement)
+  ✓ Saisir la quantité
+  ✓ Enregistrer
+
+📋 3. Créer une facture
+──────────────────────
+  ✓ Aller à: Factures
+  ✓ Cliquer "Nouvelle facture"
+  ✓ Ajouter des produits
+  ✓ Définir les quantités
+  ✓ Valider et enregistrer
+
+📊 4. Consulter le tableau de bord
+──────────────────────────────────
+  ✓ Aller à: Tableau de bord
+  ✓ Visualiser les statistiques clés
+  ✓ Voir les graphiques
+  ✓ Consulter les mouvements récents
+
+═══════════════════════════════════════════════════════════════════════════════
+5️⃣  TÂCHES POST-INSTALLATION
+═══════════════════════════════════════════════════════════════════════════════
+
+🔒 SÉCURITÉ - À faire immédiatement:
+───────────────────────────────
+  1. CHANGER LE MOT DE PASSE DE L'ADMIN:
+     ✓ Se connecter avec admin/Admin@123
+     ✓ Aller à: Utilisateurs
+     ✓ Éditer "admin"
+     ✓ Changer le mot de passe
+     ✓ Enregistrer
+
+  2. CRÉER VOS COMPTES UTILISATEUR:
+     ✓ Aller à: Utilisateurs (Admin uniquement)
+     ✓ Créer des comptes pour votre équipe
+     ✓ Assigner les rôles appropriés
+
+  3. CONFIGURER LES DONNÉES:
+     ✓ Ajouter vos fournisseurs
+     ✓ Créer les familles de produits
+     ✓ Créer les catégories
+     ✓ Importer/créer vos produits
+
+  4. CONFIGURER LES ALERTES:
+     ✓ Pour chaque produit, définir le stock minimum
+     ✓ L'application alertera automatiquement
+
+═══════════════════════════════════════════════════════════════════════════════
+6️⃣  SUPPORT & AIDE
+═══════════════════════════════════════════════════════════════════════════════
+
+📖 Documentation complète:
+   → Consulter README.md
+
+💬 Forum d'aide:
+   → Sections dédiées pour chaque module
+
+🐛 Reporter un bug:
+   → Inclure: Version PHP, DB, navigateur
+   → Décrire les étapes pour reproduire
+   → Joindre les logs d'erreur
+
+Logs d'erreur PHP:
+   C:\xampp\apache\logs\php_error_log
+
+Logs d'erreur MySQL:
+   C:\xampp\mysql\data\<nom-ordinateur>.err
+
+═══════════════════════════════════════════════════════════════════════════════
+
+Version: 1.0.0
+Date: 2024-02-17
+Support: admin@gest-stocks.local
+
+Merci d'utiliser Gestion de Stock! 🎉
+
+═══════════════════════════════════════════════════════════════════════════════

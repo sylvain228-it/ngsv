@@ -1,0 +1,52 @@
+# htaccess pour l'application Gestion de Stock
+
+# Activer rewrite engine
+RewriteEngine On
+
+# Base du répertoire (adapter si nécessaire)
+RewriteBase /gest_stocks/
+# Bloquer l'accès direct au dossier de configuration
+RewriteRule ^config/ - [F,L]
+
+# Rediriger toutes les requêtes qui ne correspondent pas à un fichier existant ou un répertoire existant vers index.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ routes.php [L]
+
+# En-têtes de sécurité
+<IfModule mod_headers.c>
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-XSS-Protection "1; mode=block"
+    Header set Content-Security-Policy "default-src 'self' https:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:;"
+</IfModule>
+
+# Interdire l'accès à certains types de fichiers sensibles
+<FilesMatch "\.(env|json|sql|bak|swp|php~)$">
+    Require all denied
+</FilesMatch>
+
+# Compression Gzip (si mod_deflate activé)
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/xml text/x-component text/x-cross-domain-policy text/css application/json application/javascript application/x-font application/x-font-truetype application/x-font-opentype font/opentype font/ttf font/eot image/svg+xml
+    <IfModule mod_headers.c>
+        Header append Vary: Accept-Encoding
+    </IfModule>
+</IfModule>
+
+# Cache du navigateur
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/gif "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+</IfModule>
+
+# Désactiver la mise en cache pour les fichiers PHP
+<FilesMatch "\.php$">
+    <IfModule mod_headers.c>
+        Header set Cache-Control "max-age=0, must-revalidate"
+    </IfModule>
+</FilesMatch>
